@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -6,6 +7,7 @@ import 'package:gap/gap.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/constants/app_config.dart';
 import '../../theme/theme.dart';
 import '../../mock/restro_mock_data.dart';
 import '../../providers/auth_provider.dart';
@@ -77,7 +79,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         itemNames: o.items.map((i) => '${i.itemNameSnapshot} (${i.quantity})').toList(),
       );
     }).toList();
-    final localOrders = ref.watch(restroOrdersProvider);
+    final localOrders = (kDebugMode && AppConfig.allowMockFallbackInDebug)
+        ? ref.watch(restroOrdersProvider)
+        : const <RestroOrder>[];
     final orders = liveOrders.isNotEmpty ? liveOrders : localOrders;
     final searchQuery = ref.watch(restroGlobalSearchProvider).toLowerCase();
 

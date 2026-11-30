@@ -86,7 +86,7 @@ class OrderRepository {
     if (e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout ||
         e.type == DioExceptionType.connectionError) {
-      throw const OfflineCartException();
+      throw const OfflineCartException('Server is unreachable or timed out. Please retry.');
     }
 
     throw CartValidationException(e.message ?? 'Unknown order error');

@@ -29,8 +29,8 @@ class DioClient {
     this._ref,
   ]) : dio = Dio(BaseOptions(
           baseUrl: AppConfig.baseUrl,
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 10),
+          connectTimeout: const Duration(seconds: 35),
+          receiveTimeout: const Duration(seconds: 35),
         )) {
     _initInterceptors();
   }

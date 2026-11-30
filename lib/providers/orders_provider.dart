@@ -92,12 +92,16 @@ class OrdersNotifier extends AsyncNotifier<List<Order>> {
   }
 
   Future<void> fetchOrders() async {
-    state = const AsyncLoading();
+    if (!state.hasValue) {
+      state = const AsyncLoading();
+    }
     try {
       final orderList = await _fetchOrders();
       state = AsyncData(orderList);
     } catch (e, stackTrace) {
-      state = AsyncError(e, stackTrace);
+      if (!state.hasValue) {
+        state = AsyncError(e, stackTrace);
+      }
       if (kDebugMode) {
         debugPrint('[OrdersNotifier] fetchOrders failed: $e');
       }

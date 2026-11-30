@@ -94,6 +94,26 @@ class CartRepository {
     }
   }
 
+  String _extractDioErrorMessage(DioException e, String fallback) {
+    final data = e.response?.data;
+    if (data is Map<String, dynamic>) {
+      final err = data['error'];
+      if (err is Map<String, dynamic> && err['message'] != null) {
+        return err['message'].toString();
+      }
+      if (data['message'] != null) {
+        return data['message'].toString();
+      }
+    }
+    if (e.type == DioExceptionType.connectionTimeout ||
+        e.type == DioExceptionType.receiveTimeout ||
+        e.type == DioExceptionType.connectionError) {
+      return 'Server is unreachable or timed out. Please retry.';
+    }
+    final status = e.response?.statusCode;
+    return status != null ? '$fallback (HTTP $status)' : fallback;
+  }
+
   /// Handles and wraps DioExceptions into domain exceptions
   void _handleDioException(DioException e) {
     _checkForSchemaMismatch(e);
@@ -103,12 +123,7 @@ class CartRepository {
     }
 
     if (e.response?.statusCode == 422) {
-      final data = e.response?.data;
-      String errorMsg = 'Validation Error';
-      if (data is Map<String, dynamic> && data['error'] != null) {
-        errorMsg = data['error']['message'] ?? errorMsg;
-      }
-      throw CartValidationException(errorMsg);
+      throw CartValidationException(_extractDioErrorMessage(e, 'Validation Error'));
     }
 
     if (e.type == DioExceptionType.connectionTimeout ||
@@ -117,12 +132,7 @@ class CartRepository {
       throw const OfflineCartException();
     }
 
-    String detailedMsg = e.message ?? 'Unknown cart error';
-    if (e.response?.data != null) {
-      detailedMsg += ' | Backend Data: ${e.response?.data}';
-    }
-
-    throw CartValidationException(detailedMsg);
+    throw CartValidationException(_extractDioErrorMessage(e, 'Failed to process cart request'));
   }
 
   /// Resolves the QR session token for a table
@@ -139,7 +149,7 @@ class CartRepository {
       return _tableSessionTokens[tableId]!;
     }
 
-    // Don't retry a known failure (e.g. 404 on /qr/resolve)
+    // Don't retry a known permanent failure (e.g. 404 route missing)
     if (_tableSessionFailures.containsKey(tableId)) {
       throw CartValidationException(
         _tableSessionFailures[tableId]!,
@@ -155,15 +165,12 @@ class CartRepository {
       return token;
     } on DioException catch (e) {
       _checkForSchemaMismatch(e);
-      // Cache the failure message to prevent hammering
-      String msg = e.response?.statusCode == 404
-          ? 'Cart service unavailable: /qr/resolve route not found on backend. Contact your system administrator.'
-          : (e.message ?? 'Failed to resolve table session');
-      if (e.response?.data != null) {
-        msg += ' | Backend Data: ${e.response?.data}';
+      if (e.response?.statusCode == 404) {
+        const msg = 'Cart service unavailable: /qr/resolve route not found on backend. Contact your system administrator.';
+        _tableSessionFailures[tableId] = msg;
+        throw const CartValidationException(msg);
       }
-      _tableSessionFailures[tableId] = msg;
-      throw CartValidationException(msg);
+      throw CartValidationException(_extractDioErrorMessage(e, 'Failed to start table session'));
     }
   }
 
