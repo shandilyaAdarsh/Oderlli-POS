@@ -212,6 +212,11 @@ class OrderRepository {
   Future<List<OrderSummary>> getOrders({
     required String branchId,
     String? status,
+    int? days,
+    DateTime? from,
+    DateTime? to,
+    bool all = false,
+    int? limit,
   }) async {
     final useFallback = await _shouldUseMockFallback();
     if (useFallback) {
@@ -219,7 +224,15 @@ class OrderRepository {
     }
 
     try {
-      return await _orderService.fetchOrders(branchId: branchId, status: status);
+      return await _orderService.fetchOrders(
+        branchId: branchId,
+        status: status,
+        days: days,
+        from: from,
+        to: to,
+        all: all,
+        limit: limit,
+      );
     } on DioException catch (e) {
       _checkForSchemaMismatch(e);
       if (kDebugMode && AppConfig.allowMockFallbackInDebug) {

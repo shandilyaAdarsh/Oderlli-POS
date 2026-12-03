@@ -663,7 +663,7 @@ class BranchConfig {
 final branchConfigProvider = Provider<BranchConfig>((ref) {
   final auth = ref.watch(authProvider);
   return BranchConfig(
-    restaurantName: auth.branchName ?? 'Orderlli Restaurant',
+    restaurantName: auth.branchName ?? 'Orderlyy Restaurant',
     branchName: auth.branchName ?? 'Main Branch',
     gstin: auth.gstin,
     fssai: auth.fssai,

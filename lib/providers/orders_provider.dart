@@ -21,6 +21,117 @@ final orderRepositoryProvider = Provider<OrderRepository>((ref) {
   return OrderRepository(service, cartService, conn, secureStorage);
 });
 
+// ─── Orders Page History Filter ───────────────────────────────────────────────
+
+enum OrderDateRangePreset { last7Days, last30Days, allTime, custom }
+
+class OrdersPageFilter {
+  final OrderDateRangePreset preset;
+  final DateTime? from;
+  final DateTime? to;
+
+  const OrdersPageFilter({
+    this.preset = OrderDateRangePreset.last30Days,
+    this.from,
+    this.to,
+  });
+
+  ({int? days, DateTime? from, DateTime? to, bool all, int limit}) toQueryArgs() {
+    return switch (preset) {
+      OrderDateRangePreset.last7Days => (days: 7, from: null, to: null, all: false, limit: 200),
+      OrderDateRangePreset.last30Days => (days: 30, from: null, to: null, all: false, limit: 500),
+      OrderDateRangePreset.allTime => (days: null, from: null, to: null, all: true, limit: 500),
+      OrderDateRangePreset.custom => (days: null, from: from, to: to, all: false, limit: 500),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is OrdersPageFilter &&
+      other.preset == preset &&
+      other.from == from &&
+      other.to == to;
+
+  @override
+  int get hashCode => Object.hash(preset, from, to);
+}
+
+final ordersPageFilterProvider = StateProvider<OrdersPageFilter>((ref) {
+  return const OrdersPageFilter();
+});
+
+List<Order> _mapSummariesToOrders(
+  List<OrderSummary> summaryList,
+  List<TableModel> tables,
+) {
+  return summaryList.map((summary) {
+    final matchingTable = tables.firstWhere(
+      (t) => t.id == summary.tableId,
+      orElse: () => TableModel(
+        id: summary.tableId,
+        tableName: 'Table',
+        capacity: 4,
+        status: POSTableStatus.available,
+        sectionName: '',
+        floorName: '',
+      ),
+    );
+    final rawTableName = matchingTable.tableName;
+    final parsedDigits = RegExp(r'\d+').firstMatch(rawTableName)?.group(0);
+    final tableNum = int.tryParse(parsedDigits ?? '') ?? int.tryParse(rawTableName) ?? 0;
+
+    final customerStr = summary.customerName != null && summary.customerName!.isNotEmpty
+        ? 'Customer: ${summary.customerName}'
+        : null;
+    final effectiveNotes = summary.orderNotes ?? customerStr;
+
+    return Order(
+      id: summary.id,
+      tableId: summary.tableId,
+      tableNumber: tableNum,
+      tableName: rawTableName,
+      orderNumber: summary.orderNumber,
+      items: summary.items.map((i) => OrderItem(
+        id: '',
+        menuItemId: '',
+        itemNameSnapshot: i.name,
+        unitPriceMinor: i.unitPriceMinor,
+        quantity: i.qty,
+      )).toList(),
+      createdAt: summary.createdAt,
+      status: summary.status,
+      notes: effectiveNotes,
+      grandTotalMinor: summary.grandTotalMinor,
+      customerPaymentIntent: summary.customerPaymentIntent,
+    );
+  }).toList();
+}
+
+final ordersPageProvider = FutureProvider.autoDispose<List<Order>>((ref) async {
+  final session = ref.watch(
+    authProvider.select((s) => (userId: s.user?.id, branchId: s.branchId)),
+  );
+  if (session.userId == null) return [];
+  final branchId = session.branchId;
+  if (branchId == null) {
+    if (AppConfig.allowMockFallbackInDebug) return [];
+    throw Exception('No branchId context configured. Please verify your login session.');
+  }
+
+  final filter = ref.watch(ordersPageFilterProvider);
+  final args = filter.toQueryArgs();
+  final summaryList = await ref.read(orderRepositoryProvider).getOrders(
+    branchId: branchId,
+    days: args.days,
+    from: args.from,
+    to: args.to,
+    all: args.all,
+    limit: args.limit,
+  );
+  final tables = ref.read(posTablesProvider).valueOrNull ?? [];
+  return _mapSummariesToOrders(summaryList, tables);
+});
+
 // ─── Orders Provider & Notifier ───────────────────────────────────────────────
 
 final ordersProvider =
@@ -31,64 +142,26 @@ class OrdersNotifier extends AsyncNotifier<List<Order>> {
 
   @override
   FutureOr<List<Order>> build() async {
-    return _fetchOrders();
+    final session = ref.watch(
+      authProvider.select((s) => (userId: s.user?.id, branchId: s.branchId)),
+    );
+    return _fetchOrders(userId: session.userId, branchId: session.branchId);
   }
 
-  Future<List<Order>> _fetchOrders() async {
-    if (ref.read(authProvider).user == null) return [];
-    final sessionIds = ref.read(cartSessionIdsProvider);
-    final branchId = sessionIds.branchId;
-    if (branchId == null) {
+  Future<List<Order>> _fetchOrders({String? userId, String? branchId}) async {
+    final effectiveUserId = userId ?? ref.read(authProvider).user?.id;
+    if (effectiveUserId == null) return [];
+    final effectiveBranchId = branchId ?? ref.read(cartSessionIdsProvider).branchId;
+    if (effectiveBranchId == null) {
       if (AppConfig.allowMockFallbackInDebug) {
         return [];
       }
       throw Exception('No branchId context configured. Please verify your login session.');
     }
 
-    final summaryList = await repository.getOrders(branchId: branchId);
+    final summaryList = await repository.getOrders(branchId: effectiveBranchId);
     final tables = ref.read(posTablesProvider).valueOrNull ?? [];
-
-    return summaryList.map((summary) {
-      final matchingTable = tables.firstWhere(
-        (t) => t.id == summary.tableId,
-        orElse: () => TableModel(
-          id: summary.tableId,
-          tableName: 'Table',
-          capacity: 4,
-          status: POSTableStatus.available,
-          sectionName: '',
-          floorName: '',
-        ),
-      );
-      final rawTableName = matchingTable.tableName;
-      final parsedDigits = RegExp(r'\d+').firstMatch(rawTableName)?.group(0);
-      final tableNum = int.tryParse(parsedDigits ?? '') ?? int.tryParse(rawTableName) ?? 0;
-
-      final customerStr = summary.customerName != null && summary.customerName!.isNotEmpty
-          ? 'Customer: ${summary.customerName}'
-          : null;
-      final effectiveNotes = summary.orderNotes ?? customerStr;
-
-      return Order(
-        id: summary.id,
-        tableId: summary.tableId,
-        tableNumber: tableNum,
-        tableName: rawTableName,
-        orderNumber: summary.orderNumber,
-        items: summary.items.map((i) => OrderItem(
-          id: '',
-          menuItemId: '',
-          itemNameSnapshot: i.name,
-          unitPriceMinor: i.unitPriceMinor,
-          quantity: i.qty,
-        )).toList(),
-        createdAt: summary.createdAt,
-        status: summary.status,
-        notes: effectiveNotes,
-        grandTotalMinor: summary.grandTotalMinor,
-        customerPaymentIntent: summary.customerPaymentIntent,
-      );
-    }).toList();
+    return _mapSummariesToOrders(summaryList, tables);
   }
 
   Future<void> fetchOrders() async {
@@ -98,8 +171,9 @@ class OrdersNotifier extends AsyncNotifier<List<Order>> {
     try {
       final orderList = await _fetchOrders();
       state = AsyncData(orderList);
+      ref.invalidate(ordersPageProvider);
     } catch (e, stackTrace) {
-      if (!state.hasValue) {
+      if (state.valueOrNull == null || state.valueOrNull!.isEmpty) {
         state = AsyncError(e, stackTrace);
       }
       if (kDebugMode) {

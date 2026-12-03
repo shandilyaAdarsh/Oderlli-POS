@@ -39,12 +39,22 @@ class OrderService {
   Future<List<OrderSummary>> fetchOrders({
     required String branchId,
     String? status,
+    int? days,
+    DateTime? from,
+    DateTime? to,
+    bool all = false,
+    int? limit,
   }) async {
     final response = await dioClient.dio.get(
       '/api/v1/orders',
       queryParameters: {
         'branchId': branchId,
         'status': ?status,
+        'days': ?days,
+        if (from != null) 'from': from.toUtc().toIso8601String(),
+        if (to != null) 'to': to.toUtc().toIso8601String(),
+        if (all) 'all': true,
+        'limit': ?limit,
       },
     );
     _assertSuccess(response);
